@@ -1,6 +1,6 @@
 # SnagReview
 
-Photo-first product reviews. Live at https://snapreviews-one.vercel.app
+Photo-first product reviews. Live at https://snagreview.vercel.app
 
 - `public/index.html`: the web app
 - `api/app.js`: server API. Data and photos live in the private Vercel Blob store `snapreview-data`.

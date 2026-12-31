@@ -1,6 +1,6 @@
 const cache = new Map()
 async function get(u) {
-  const r = await fetch(u, { headers: { 'User-Agent': 'SnagReview/1.0 (https://snapreviews-one.vercel.app)', Accept: 'application/json' }, signal: AbortSignal.timeout(6000) })
+  const r = await fetch(u, { headers: { 'User-Agent': 'SnagReview/1.0 (https://snagreview.vercel.app)', Accept: 'application/json' }, signal: AbortSignal.timeout(6000) })
   if (!r.ok) return null
   return r.json()
 }

@@ -1,4 +1,4 @@
-const SITE = 'https://snapreviews-one.vercel.app'
+const SITE = 'https://snagreview.vercel.app'
 const gold = '#e8b955'
 function stars(n) { n = Math.round(n); return '★'.repeat(n) + '☆'.repeat(5 - n) }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s }

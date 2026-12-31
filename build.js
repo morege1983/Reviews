@@ -8,8 +8,8 @@ const patch = (f, pairs) => {
 patch('public/index.html', [['</body>', '<script src="/scan.js"></script><script src="/share.js"></script>\n</body>'],
   ['<title>', `<meta name="description" content="Snap a photo of a product and share your review.">
 <meta property="og:type" content="website"><meta property="og:site_name" content="SnagReview"><meta property="og:title" content="SnagReview">
-<meta property="og:description" content="Snap a photo of a product and share your review."><meta property="og:url" content="https://snapreviews-one.vercel.app/">
-<meta property="og:image" content="https://snapreviews-one.vercel.app/api/app?a=icon"><meta name="twitter:card" content="summary"><meta name="twitter:image" content="https://snapreviews-one.vercel.app/api/app?a=icon">
+<meta property="og:description" content="Snap a photo of a product and share your review."><meta property="og:url" content="https://snagreview.vercel.app/">
+<meta property="og:image" content="https://snagreview.vercel.app/api/app?a=icon"><meta name="twitter:card" content="summary"><meta name="twitter:image" content="https://snagreview.vercel.app/api/app?a=icon">
 <title>`]])
 patch('api/app.js', [
   ['created: new Date().toISOString() })', `created: new Date().toISOString(), ...(/^\\d{8,14}$/.test(b.code) ? { code: String(b.code), info: b.info ? Object.fromEntries(['brand', 'size', 'model', 'color'].map(x => [x, str(b.info[x], 60)])) : null } : {}) })`],

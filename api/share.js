@@ -1,4 +1,4 @@
-const SITE = 'https://snapreviews-one.vercel.app'
+const SITE = 'https://snagreview.vercel.app'
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')
 const stars = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n))
 function page({ title, desc, to, image }) {
