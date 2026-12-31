@@ -2,5 +2,9 @@
   "framework": null,
   "buildCommand": "node build.js",
   "outputDirectory": "public",
-  "regions": ["sfo1"]
+  "regions": ["sfo1"],
+  "rewrites": [
+    { "source": "/r/:id", "destination": "/api/share?t=r&id=:id" },
+    { "source": "/p/:id", "destination": "/api/share?t=p&id=:id" }
+  ]
 }
