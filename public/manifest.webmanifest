@@ -1,6 +1,6 @@
 {
-  "name": "SnapReview",
-  "short_name": "SnapReview",
+  "name": "SnagReview",
+  "short_name": "SnagReview",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f0f0f",

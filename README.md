@@ -1,4 +1,4 @@
-# SnapReview
+# SnagReview
 
 Photo-first product reviews. Live at https://snapreviews-one.vercel.app
 
