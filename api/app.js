@@ -1,66 +1,53 @@
-const { Pool } = require('pg')
+const blob = require('@vercel/blob')
 const crypto = require('crypto')
 
 const CATS = ['Electronics', 'Clothing', 'Home', 'Beauty', 'Food', 'Sports', 'Other']
 const sha = s => crypto.createHash('sha256').update(String(s)).digest('hex')
 const hashPw = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex')
 const same = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)))
-
-let pool, ready
-function db() {
-  if (!pool) {
-    const raw = process.env.POSTGRES_URL
-    if (!raw) throw new Error('Database is not connected')
-    const local = raw.includes('127.0.0.1')
-    pool = new Pool({ connectionString: raw.split('?')[0], ssl: local ? false : { rejectUnauthorized: false }, max: local ? 1 : 3, idleTimeoutMillis: local ? 0 : 5000 })
-    pool.on('error', () => {})
-  }
-  return pool
-}
-const q = (t, p) => db().query(t, p).then(r => r.rows)
-
-const SCHEMA = `
-create schema if not exists snapreview;
-create table if not exists snapreview.users (
-  id serial primary key, email text unique not null, name text not null,
-  pw text not null, admin boolean not null default false, created timestamptz default now());
-create table if not exists snapreview.sessions (
-  token text primary key, uid int references snapreview.users on delete cascade, expires timestamptz not null);
-create table if not exists snapreview.reviews (
-  id serial primary key, uid int references snapreview.users on delete cascade,
-  product text not null, pkey text not null, category text not null,
-  rating int not null check (rating between 1 and 5), body text not null default '',
-  photo bytea not null, created timestamptz default now());
-create index if not exists reviews_pkey on snapreview.reviews (pkey);
-create table if not exists snapreview.reports (
-  id serial primary key, rid int references snapreview.reviews on delete cascade,
-  uid int references snapreview.users on delete cascade, reason text not null,
-  open boolean not null default true, created timestamptz default now(), unique (rid, uid));
-create table if not exists snapreview.attempts (k text not null, at timestamptz default now());
-`
-function setup() {
-  if (!ready) ready = q('select to_regclass(\'snapreview.attempts\') t').then(r => r[0].t || q(SCHEMA)).catch(e => { ready = null; throw e })
-  return ready
-}
+const sign = s => crypto.createHmac('sha256', process.env.BLOB_READ_WRITE_TOKEN).update(s).digest('hex')
 
 class Bad extends Error { constructor(m, s = 400) { super(m); this.s = s } }
 const str = (v, max) => String(v || '').trim().replace(/\s+/g, ' ').slice(0, max)
-
-async function limit(k, n, mins) {
-  const [{ c }] = await q(`select count(*)::int c from snapreview.attempts where k=$1 and at > now() - ($2 || ' minutes')::interval`, [k, String(mins)])
-  if (c >= n) throw new Bad('Too many tries. Please wait a bit and try again.', 429)
-  await q('insert into snapreview.attempts (k) values ($1)', [k])
+const tries = new Map()
+function limit(k, n) {
+  const now = Date.now(), t = (tries.get(k) || []).filter(x => now - x < 900000)
+  if (t.length >= n) throw new Bad('Too many tries. Please wait a bit and try again.', 429)
+  tries.set(k, [...t, now])
 }
 
-const COLS = 'r.id, r.uid, r.product, r.pkey, r.category, r.rating, r.body, r.created, u.name'
-const FROM = 'from snapreview.reviews r join snapreview.users u on u.id = r.uid'
-
-async function login(res, uid) {
-  const t = crypto.randomBytes(32).toString('hex')
-  await q(`insert into snapreview.sessions values ($1, $2, now() + interval '60 days')`, [sha(t), uid])
-  res.setHeader('Set-Cookie', `sr=${t}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=5184000`)
+const DB = 'db.bin'
+const read = async (p, useCache) => {
+  const r = await blob.get(p, { access: 'private', useCache })
+  return r && { buf: Buffer.from(await new Response(r.stream).arrayBuffer()), etag: r.blob.etag }
 }
-
+async function load() {
+  const r = await read(DB, false)
+  return r ? { db: JSON.parse(r.buf), etag: r.etag.replace(/^W\//, '') } : { db: { users: [], reviews: [] }, etag: null }
+}
+async function update(fn) {
+  for (let i = 0; i < 5; i++) {
+    const cur = await load(), out = fn(cur.db)
+    try {
+      await blob.put(DB, Buffer.from(JSON.stringify(cur.db)), { access: 'private', contentType: 'application/octet-stream', addRandomSuffix: false, allowOverwrite: !!cur.etag, ...(cur.etag ? { ifMatch: cur.etag } : {}) })
+      return out
+    } catch (e) {
+      if (cur.etag && !(e instanceof blob.BlobPreconditionFailedError)) throw e
+      await new Promise(r => setTimeout(r, 150 * (i + 1)))
+    }
+  }
+  throw new Bad('Busy right now. Please try again.', 503)
+}
+const view = (db, { reports, ...r }) => ({ ...r, name: (db.users.find(u => u.id === r.uid) || {}).name || 'User' })
+const login = (res, u) => {
+  const v = u.id + '.' + (Date.now() + 5184000000)
+  res.setHeader('Set-Cookie', `sr=${v}.${sign(v + u.pw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=5184000`)
+}
+const sendImg = (res, type, buf) => {
+  res.setHeader('Content-Type', type); res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800')
+  return res.status(200).send(buf)
+}
 let iconBuf
 function icon() {
   if (iconBuf) return iconBuf
@@ -93,109 +80,104 @@ function icon() {
   const hd = Buffer.alloc(13); hd.writeUInt32BE(N, 0); hd.writeUInt32BE(N, 4); hd[8] = 8; hd[9] = 2
   return iconBuf = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', hd), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
-
 module.exports = async (req, res) => {
-  if (req.query.a === 'icon') {
-    res.setHeader('Content-Type', 'image/png'); res.setHeader('Cache-Control', 'public, max-age=604800, s-maxage=604800')
-    return res.status(200).send(icon())
-  }
   try {
-    await setup()
     const a = req.query.a
-    const tok = (/(?:^|;\s*)sr=([a-f0-9]{64})/.exec(req.headers.cookie || '') || [])[1]
     const send = d => { res.setHeader('Cache-Control', 'no-store'); res.status(200).json(d) }
-
-    if (req.method === 'GET' && a === 'photo') {
-      const [r] = await q('select photo from snapreview.reviews where id=$1', [parseInt(req.query.id) || 0])
-      if (!r) return res.status(404).end()
-      res.setHeader('Content-Type', 'image/jpeg')
-      res.setHeader('X-Content-Type-Options', 'nosniff')
-      res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400')
-      return res.status(200).send(r.photo)
+    if (a === 'icon') return sendImg(res, 'image/png', icon())
+    if (a === 'photo') {
+      const r = await read(`photos/${parseInt(req.query.id) || 0}.jpg`, true)
+      return r ? sendImg(res, 'image/jpeg', r.buf) : res.status(404).end()
     }
-
-    const [me] = tok ? await q('select u.id, u.name, u.email, u.admin from snapreview.sessions s join snapreview.users u on u.id=s.uid where s.token=$1 and s.expires>now()', [sha(tok)]) : []
+    const tok = /(?:^|;\s*)sr=(\d+)\.(\d+)\.([a-f0-9]{64})/.exec(req.headers.cookie || '')
+    if (a === 'me' && !tok) return send({ me: null })
+    const { db } = await load()
+    let me = tok && db.users.find(u => u.id === +tok[1])
+    if (me && (+tok[2] < Date.now() || !same(tok[3], sign(tok[1] + '.' + tok[2] + me.pw)))) me = null
     const need = () => { if (!me) throw new Bad('Please sign in first.', 401) }
-    const admin = () => { need(); if (!me.admin) throw new Bad('Admins only.', 403) }
+    const list = f => db.reviews.filter(f).reverse().map(r => view(db, r))
 
     if (req.method === 'GET') {
-      if (a === 'me') return send({ me: me || null })
+      if (a === 'me') return send({ me: me ? { id: me.id, name: me.name, email: me.email, admin: !!me.admin } : null })
       if (a === 'feed') {
-        const s = '%' + str(req.query.q, 80).replace(/[%_\\]/g, '\\$&') + '%'
-        const c = CATS.includes(req.query.c) ? req.query.c : ''
-        return send({ items: await q(`select pkey, (array_agg(product order by id desc))[1] product,
-          (array_agg(category order by id desc))[1] category, max(id) id, round(avg(rating),1)::float avg, count(*)::int n
-          from snapreview.reviews group by pkey
-          having bool_or(product ilike $1 or body ilike $1 or category ilike $1) and ($2='' or bool_or(category=$2))
-          order by max(id) desc limit 100`, [s, c]) })
+        const s = str(req.query.q, 80).toLowerCase(), c = CATS.includes(req.query.c) ? req.query.c : '', g = new Map()
+        for (const r of db.reviews) {
+          const p = g.get(r.pkey) || { pkey: r.pkey, sum: 0, n: 0 }
+          Object.assign(p, { id: r.id, product: r.product, category: r.category, sum: p.sum + r.rating, n: p.n + 1 })
+          if (`${r.product} ${r.body} ${r.category}`.toLowerCase().includes(s)) p.hit = 1
+          if (!c || r.category === c) p.cat = 1
+          g.delete(r.pkey); g.set(r.pkey, p)
+        }
+        return send({ items: [...g.values()].filter(p => p.hit && p.cat).reverse().slice(0, 100).map(({ sum, hit, cat, ...p }) => ({ ...p, avg: Math.round(sum / p.n * 10) / 10 })) })
       }
-      if (a === 'product') return send({ items: await q(`select ${COLS} ${FROM} where r.pkey=$1 order by r.id desc limit 200`, [str(req.query.k, 80)]) })
-      if (a === 'mine') { need(); return send({ items: await q(`select ${COLS} ${FROM} where r.uid=$1 order by r.id desc`, [me.id]) }) }
-      if (a === 'reports') { admin(); return send({ items: await q(`select ${COLS}, array_agg(p.reason) reasons from snapreview.reports p join snapreview.reviews r on r.id=p.rid join snapreview.users u on u.id=r.uid where p.open group by r.id, u.name order by max(p.id) desc`) }) }
+      if (a === 'product') return send({ items: list(r => r.pkey === str(req.query.k, 80)) })
+      need()
+      if (a === 'mine') return send({ items: list(r => r.uid === me.id) })
+      if (a === 'reports') {
+        if (!me.admin) throw new Bad('Admins only.', 403)
+        return send({ items: db.reviews.filter(r => r.reports && r.reports.length).reverse().map(r => ({ ...view(db, r), reasons: r.reports.map(x => x.reason) })) })
+      }
       throw new Bad('Not found', 404)
     }
     if (req.method !== 'POST' || !String(req.headers['content-type']).includes('application/json')) throw new Bad('Bad request')
-    const b = req.body || {}
-    const ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0]
-    const id = parseInt(b.id) || 0
+    const b = req.body || {}, ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0], id = parseInt(b.id) || 0
 
     if (a === 'signup' || a === 'signin') {
       const email = str(b.email, 200).toLowerCase(), pw = String(b.password || '').slice(0, 200)
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Bad('Enter a valid email.')
-      await limit('auth:' + ip, 20, 15)
+      limit('auth:' + ip, 15)
       if (a === 'signup') {
         const name = str(b.name, 30)
         if (name.length < 2) throw new Bad('Enter a display name.')
         if (pw.length < 8) throw new Bad('Use at least 8 characters for your password.')
         const salt = crypto.randomBytes(16).toString('hex')
-        const [u] = await q('insert into snapreview.users (email,name,pw) values ($1,$2,$3) on conflict (email) do nothing returning id', [email, name, salt + ':' + hashPw(pw, salt)])
-        if (!u) throw new Bad('That email already has an account. Sign in instead.')
-        await login(res, u.id)
+        const u = { id: Date.now(), email, name, pw: salt + ':' + hashPw(pw, salt) }
+        await update(d => { if (d.users.some(x => x.email === email)) throw new Bad('That email already has an account. Sign in instead.'); d.users.push(u) })
+        login(res, u)
       } else {
-        const [u] = await q('select id, pw from snapreview.users where email=$1', [email])
-        const [salt, h] = u ? u.pw.split(':') : ['x', 'y']
+        const u = db.users.find(x => x.email === email), [salt, h] = u ? u.pw.split(':') : ['x', 'y']
         if (!same(hashPw(pw, salt), h)) throw new Bad('Wrong email or password.', 401)
-        await login(res, u.id)
+        login(res, u)
       }
       return send({ ok: true })
     }
-    if (a === 'signout') {
-      if (tok) await q('delete from snapreview.sessions where token=$1', [sha(tok)])
-      res.setHeader('Set-Cookie', 'sr=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0')
-      return send({ ok: true })
-    }
+    if (a === 'signout') { res.setHeader('Set-Cookie', 'sr=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); return send({ ok: true }) }
     need()
     if (a === 'post') {
-      const product = str(b.product, 80), rating = parseInt(b.rating)
-      const category = CATS.includes(b.category) ? b.category : 'Other'
-      const body = String(b.body || '').trim().slice(0, 1000)
-      const img = Buffer.from(String(b.photo || ''), 'base64')
+      const product = str(b.product, 80), rating = parseInt(b.rating), img = Buffer.from(String(b.photo || ''), 'base64')
       if (!product) throw new Bad('Enter the product name.')
       if (!(rating >= 1 && rating <= 5)) throw new Bad('Pick a star rating.')
       if (img.length < 100 || img[0] !== 0xff || img[1] !== 0xd8) throw new Bad('Add a photo first.')
       if (img.length > 1000000) throw new Bad('That photo is too large.')
-      await limit('post:' + me.id, 20, 60)
-      const k = product.toLowerCase()
-      await q('insert into snapreview.reviews (uid,product,pkey,category,rating,body,photo) values ($1,$2,$3,$4,$5,$6,$7)', [me.id, product, k, category, rating, body, img])
+      if (db.reviews.filter(r => r.uid === me.id && Date.now() - r.id / 10 < 3600000).length >= 15) throw new Bad('Too many posts. Please try again later.', 429)
+      const rid = Date.now() * 10 + crypto.randomInt(10), k = product.toLowerCase()
+      await blob.put(`photos/${rid}.jpg`, img, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false })
+      await update(d => { d.reviews.push({ id: rid, uid: me.id, product, pkey: k, category: CATS.includes(b.category) ? b.category : 'Other', rating, body: String(b.body || '').trim().slice(0, 1000), created: new Date().toISOString() }) })
       return send({ k })
     }
+    if (a === 'claim') {
+      limit('claim:' + ip, 5)
+      const code = process.env.ADMIN_CODE
+      if (!code || !same(str(b.code, 50).toUpperCase(), code)) throw new Bad('That code is not right.', 403)
+      await update(d => { d.users.find(u => u.id === me.id).admin = true })
+      return send({ ok: true })
+    }
+    const edit = fn => update(d => { const r = d.reviews.find(x => x.id === id); if (!r) throw new Bad('That review is gone.', 404); fn(d, r) })
     if (a === 'report') {
       const reason = str(b.reason, 300)
       if (!reason) throw new Bad('Tell us what is wrong.')
-      await limit('rep:' + me.id, 20, 60)
-      await q('insert into snapreview.reports (rid,uid,reason) select id,$2::int,$3::text from snapreview.reviews where id=$1 on conflict do nothing', [id, me.id, reason])
+      limit('rep:' + me.id, 10)
+      await edit((d, r) => { r.reports = r.reports || []; if (!r.reports.some(x => x.uid === me.id)) r.reports.push({ uid: me.id, reason }) })
       return send({ ok: true })
     }
     if (a === 'delete') {
-      await q('delete from snapreview.reviews where id=$1 and (uid=$2 or $3::boolean)', [id, me.id, me.admin])
+      await edit((d, r) => { if (r.uid !== me.id && !me.admin) throw new Bad('Not allowed.', 403); d.reviews = d.reviews.filter(x => x.id !== id) })
+      await blob.del(`photos/${id}.jpg`).catch(() => {})
       return send({ ok: true })
     }
-    if (a === 'dismiss') { admin(); await q('update snapreview.reports set open=false where rid=$1', [id]); return send({ ok: true }) }
-    if (a === 'claim') {
-      await limit('claim:' + ip, 5, 60)
-      const code = process.env.ADMIN_CODE
-      if (!code || !same(str(b.code, 50).toUpperCase(), code)) throw new Bad('That code is not right.', 403)
-      await q('update snapreview.users set admin=true where id=$1', [me.id])
+    if (a === 'dismiss') {
+      if (!me.admin) throw new Bad('Admins only.', 403)
+      await edit((d, r) => { delete r.reports })
       return send({ ok: true })
     }
     throw new Bad('Not found', 404)
