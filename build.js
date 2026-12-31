@@ -7,7 +7,7 @@ const patch = (f, pairs) => {
 }
 patch('public/index.html', [['</body>', '<script src="/scan.js"></script><script src="/share.js"></script>\n</body>'],
   ['<title>', `<meta name="description" content="Snap a photo of a product and share your review.">
-<meta property="og:type" content="website"><meta property="og:site_name" content="SnapReview"><meta property="og:title" content="SnapReview">
+<meta property="og:type" content="website"><meta property="og:site_name" content="SnagReview"><meta property="og:title" content="SnagReview">
 <meta property="og:description" content="Snap a photo of a product and share your review."><meta property="og:url" content="https://snapreviews-one.vercel.app/">
 <meta property="og:image" content="https://snapreviews-one.vercel.app/api/app?a=icon"><meta name="twitter:card" content="summary"><meta name="twitter:image" content="https://snapreviews-one.vercel.app/api/app?a=icon">
 <title>`]])
@@ -18,7 +18,7 @@ patch('api/app.js', [
 fs.appendFileSync('api/app.js', `
 module.exports.byCode = async code => {
   const { db } = await load(), r = [...db.reviews].reverse().find(x => x.code && +x.code === +code)
-  return r ? { ...(r.info || {}), name: r.product, category: r.category, k: r.pkey, source: 'SnapReview' } : null
+  return r ? { ...(r.info || {}), name: r.product, category: r.category, k: r.pkey, source: 'SnagReview' } : null
 }
 module.exports.shareInfo = async id => {
   const { db } = await load(), r = db.reviews.find(x => x.id === id)
