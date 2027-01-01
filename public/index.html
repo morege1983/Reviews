@@ -72,6 +72,7 @@ main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
 #prev{width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin-top:14px}
 .rate button{font-size:38px;color:#e8b955;padding:4px 4px}
 .err{color:#ff8a8a;margin-top:10px}
+.scan-status{font-size:13px;color:#aaa;margin:6px 0}
 noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
 </style>
 </head>
@@ -128,15 +129,40 @@ function shrink(file){return new Promise((ok,no)=>{const i=new Image(),u=URL.cre
 function compose(name='',c='Other'){gated(()=>{
   let photo='',rating=0;
   sheet('New review',`<form><img id="prev" hidden alt="Preview"><div class="pick">
-  <label>📷 Take photo<input type="file" accept="image/*" capture="environment"></label>
-  <label>🖼 Choose photo<input type="file" accept="image/*"></label></div>
+  <label>📷 Take photo<input type="file" accept="image/*" capture="environment" id="photo-cam"></label>
+  <label>🖼 Choose photo<input type="file" accept="image/*" id="photo-file"></label>
+  <label>🏷️ Scan barcode<input type="file" accept="image/*" capture="environment" id="barcode-cam"></label></div>
+  <div class="scan-status" id="scan-status"></div>
   <input name="product" list="names" placeholder="Product name" maxlength="80" required value="${esc(name)}">
   <datalist id="names">${Object.values(known).map(k=>`<option value="${esc(k.product)}">`).join('')}</datalist>
   <select name="category">${CATS.map(x=>`<option ${x===c?'selected':''}>${x}</option>`).join('')}</select>
   <div class="rate">${[1,2,3,4,5].map(n=>`<button type="button" data-n="${n}" aria-label="${n} stars">☆</button>`).join('')}</div>
   <textarea name="body" rows="3" maxlength="1000" placeholder="What do you think? (optional)"></textarea>${end('Post review')}`);
   const f=$('#panel form');
-  f.querySelectorAll('[type=file]').forEach(i=>i.onchange=async()=>{if(!i.files[0])return;try{photo=await shrink(i.files[0]);$('#prev').src=photo;$('#prev').hidden=false}catch(e){f.querySelector('.err').textContent=e.message}});
+  const status=document.getElementById('scan-status');
+  async function tryBarcode(file){
+    if(!('BarcodeDetector' in window)){status.textContent='Barcode scan needs a supported browser.';return}
+    try{
+      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','qr_code']});
+      const bmp=await createImageBitmap(file);
+      const codes=await det.detect(bmp);
+      if(codes[0]){
+        const code=codes[0].rawValue;
+        status.textContent='Looking up '+code+'…';
+        const r=await fetch('/api/lookup?code='+encodeURIComponent(code));
+        const d=await r.json();
+        if(d.name){f.product.value=d.name;if(d.category)f.category.value=d.category;status.textContent='Found: '+d.name}
+        else status.textContent='Barcode '+code+' read. Type the product name below.';
+      }else status.textContent='No barcode found. Try again or type the name.';
+    }catch(e){status.textContent='Could not scan. Type the name manually.'}
+  }
+  f.querySelectorAll('[type=file]').forEach(i=>i.onchange=async()=>{
+    if(!i.files[0])return;
+    try{
+      if(i.id==='barcode-cam'){await tryBarcode(i.files[0]);return}
+      photo=await shrink(i.files[0]);$('#prev').src=photo;$('#prev').hidden=false
+    }catch(e){f.querySelector('.err').textContent=e.message}
+  });
   f.product.oninput=()=>{const k=known[f.product.value.trim().toLowerCase()];if(k)f.category.value=k.category};
   const bs=f.querySelectorAll('.rate button');bs.forEach(b=>b.onclick=()=>{rating=+b.dataset.n;bs.forEach(o=>o.textContent=+o.dataset.n<=rating?'★':'☆')});
   form(async d=>{const r=await api('post',{product:d.product,category:d.category,body:d.body,rating,photo:photo.split(',')[1]});shut();go('p/'+encodeURIComponent(r.k))});
@@ -191,5 +217,6 @@ $('#sheet').onclick=e=>{if(e.target.id==='sheet')shut()};
 onhashchange=()=>route();
 loadMe().catch(()=>{}).then(()=>route());
 </script>
+<script src="/scan.js"></script>
 </body>
 </html>

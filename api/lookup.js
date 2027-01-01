@@ -4,7 +4,7 @@ async function get(u) {
   if (!r.ok) return null
   return r.json()
 }
-module.exports = async function lookup(code) {
+async function lookup(code) {
   if (cache.has(code)) return cache.get(code)
   let out = null
   try {
@@ -19,4 +19,15 @@ module.exports = async function lookup(code) {
   }
   if (out) cache.set(code, out)
   return out
+}
+module.exports = async (req, res) => {
+  try {
+    const code = String(req.query.code || '').replace(/\D/g, '')
+    if (code.length < 8 || code.length > 14) return res.status(400).json({ error: 'Enter a valid barcode' })
+    const result = await lookup(code)
+    res.setHeader('Cache-Control', 'public, max-age=300')
+    res.status(200).json(result || { name: null })
+  } catch (e) {
+    res.status(500).json({ error: 'Lookup failed' })
+  }
 }
