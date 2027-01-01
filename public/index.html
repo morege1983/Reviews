@@ -38,6 +38,7 @@ input,select,textarea{width:100%;padding:13px 14px;border-radius:12px;border:1px
 .cat{background:#222;color:#ccc;padding:7px 14px;border-radius:20px;font-size:14px;white-space:nowrap}
 .cat.on{background:#fff;color:#000}
 main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
+main>h2,main>.btn,main>p.muted{grid-column:1/-1}
 @media(min-width:700px){main{grid-template-columns:repeat(2,1fr)}}
 @media(min-width:1000px){main{grid-template-columns:repeat(3,1fr)}}
 .card{background:#1a1a1a;border-radius:16px;overflow:hidden;cursor:pointer;display:block;width:100%;text-align:left}
@@ -94,6 +95,7 @@ noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
   <p>SnagReview — Snap a photo of any product and share your review.</p>
   <p>This app works best with JavaScript enabled.</p>
 </noscript>
+<script src="/traction.js"></script>
 <script>
 const CATS=['Electronics','Clothing','Home','Beauty','Food','Sports','Other'];
 const $=s=>document.querySelector(s), main=$('#main');
@@ -113,14 +115,14 @@ function shut(){$('#sheet').classList.remove('on')}
 function form(fn){const f=$('#panel form');f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.btn'),er=f.querySelector('.err');b.disabled=true;er.textContent='';try{await fn(Object.fromEntries(new FormData(f)))}catch(x){er.textContent=x.message}b.disabled=false}}
 const end=t=>`<div class="err"></div><button class="btn">${t}</button></form>`;
 
-async function loadMe(){me=(await api('me')).me;$('#acct').innerHTML=me?(me.admin?'<button class="pill red" onclick="go(\'admin\')">Admin</button>':'')+'<button class="pill" onclick="go(\'me\')">Profile</button>':'<button class="pill" onclick="after=null;auth()">Sign in</button>'}
+async function loadMe(){me=(await api('me')).me;window.snagTraction?.setUser(me);$('#acct').innerHTML=me?(me.admin?'<button class="pill red" onclick="go(\'admin\')">Admin</button>':'')+'<button class="pill" onclick="go(\'me\')">Profile</button>':'<button class="pill" onclick="after=null;auth()">Sign in</button>'}
 function auth(up,next){
   after=next||after;
   sheet(up?'Create account':'Sign in',`<form>${up?'<input name="name" placeholder="Display name (public)" maxlength="30" required>':''}
   <input name="email" type="email" placeholder="Email" autocomplete="email" required>
   <input name="password" type="password" placeholder="Password${up?' (8+ characters)':''}" autocomplete="${up?'new-password':'current-password'}" required>${end(up?'Create account':'Sign in')}
   <button class="link" onclick="auth(${!up})">${up?'Already have an account? Sign in':'New here? Create an account'}</button>`);
-  form(async d=>{await api(up?'signup':'signin',d);await loadMe();shut();const n=after;after=null;n?n():route()});
+  form(async d=>{await api(up?'signup':'signin',up?{...d,...(window.snagTraction?window.snagTraction.signup():{})}:d);await loadMe();shut();const n=after;after=null;n?n():route()});
 }
 
 const gated=fn=>me?fn():auth(false,fn);
@@ -198,9 +200,16 @@ async function route(quiet){
     }else if(h==='me'&&me){
       const {items}=await api('mine');
       html=back+`<div><h2>${esc(me.name)}</h2><p class="muted">${esc(me.email)}</p><button class="link" onclick="out()">Sign out</button>${me.admin?'':'<button class="link" onclick="claim()">Admin code</button>'}</div><h3>My reviews (${items.length})</h3>`+(items.map(r=>item(r,1)).join('')||'<p class="msg">You have not posted any reviews yet.</p>');
+    }else if(h==='traction'&&me&&me.admin){
+      const t=await api('traction');
+      const labels={x:'X',producthunt:'Product Hunt',reddit:'Reddit',hackernews:'Hacker News',indiehackers:'Indie Hackers',peerlist:'Peerlist',betalist:'BetaList',uneed:'Uneed',friends:'Friend invitations',search:'Search engines',shared:'Shared product or review links',direct:'Direct or unknown',other:'Other websites',unknown:'Not recorded'};
+      const rows=[['Accounts',t.accounts],['New accounts, last 7 days',t.newAccounts],['Reviews',t.reviews],['People with a review',t.reviewers],['Reviews, last 7 days',t.reviewsThisWeek],['Reviews, previous 7 days',t.reviewsPreviousWeek],['Active accounts, last 7 days',t.activeUsers],['Returning accounts, last 7 days',t.returningUsers],['Reviewers who returned, last 7 days',t.returningReviewers]];
+      html=back+`<h2>Traction</h2><div class="box"><p class="muted">${esc(t.start)} to ${esc(t.end)}, Pacific Time. Admin accounts are excluded.</p>${rows.map(([k,v])=>`<p>${esc(k)}: <strong>${esc(v)}</strong></p>`).join('')}</div>`+
+        `<div class="box"><h2>Signup sources</h2>${t.sources.map(r=>`<p>${esc(labels[r.source]||r.source)}: ${esc(r.accounts)} account${r.accounts===1?'':'s'}, ${esc(r.reviewers)} reviewer${r.reviewers===1?'':'s'}, ${esc(r.reviews)} review${r.reviews===1?'':'s'}</p>`).join('')||'<p>No accounts yet.</p>'}</div>`+
+        `<div class="box"><p class="muted">Visit tracking started ${t.trackingStarted?esc(t.trackingStarted):'when the first account activity is recorded'}. Visitors who are not signed in, and people whose browsers request privacy, are not included in activity counts.</p><p class="muted">Extra visit records are limited to ${t.dailyLimit} per day and ${t.monthlyLimit} per month to protect storage limits (${t.visitWritesToday} today, ${t.visitWritesThisMonth} this month). Counts may be lower than actual activity.</p>${t.cappedToday?'<p>The visit recording limit has been reached.</p>':''}</div>`;
     }else if(h==='admin'&&me&&me.admin){
       const {items}=await api('reports');
-      html=back+`<h2>Moderation</h2><p class="muted">${items.length} reported review${items.length===1?'':'s'}</p>`+(items.map(r=>`<div class="box"><p class="why">Reported for: ${r.reasons.map(esc).join(' · ')}</p>${item(r,1)}<div class="row"><button class="btn red" onclick="act('delete',${r.id})">Delete review</button><button class="btn" onclick="act('dismiss',${r.id})">Dismiss</button></div></div>`).join('')||'<p class="msg">No pending reports. All clear!</p>');
+      html=back+`<h2>Moderation</h2><button class="btn" onclick="go('traction')">View traction</button><p class="muted">${items.length} reported review${items.length===1?'':'s'}</p>`+(items.map(r=>`<div class="box"><p class="why">Reported for: ${r.reasons.map(esc).join(' · ')}</p>${item(r,1)}<div class="row"><button class="btn red" onclick="act('delete',${r.id})">Delete review</button><button class="btn" onclick="act('dismiss',${r.id})">Dismiss</button></div></div>`).join('')||'<p class="msg">No pending reports. All clear!</p>');
     }else if(h){return go('')}
     else{
       const q=$('#q').value.trim(),{items}=await api('feed',null,{q,c:cat});

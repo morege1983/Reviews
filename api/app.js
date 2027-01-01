@@ -28,6 +28,7 @@ async function load() {
 async function update(fn) {
   for (let i = 0; i < 5; i++) {
     const cur = await load(), out = fn(cur.db)
+    if (out === SKIP_WRITE) return out
     try {
       await blob.put(DB, Buffer.from(JSON.stringify(cur.db)), { access: 'private', contentType: 'application/octet-stream', addRandomSuffix: false, allowOverwrite: !!cur.etag, ...(cur.etag ? { ifMatch: cur.etag } : {}) })
       return out
@@ -38,6 +39,88 @@ async function update(fn) {
   }
   throw new Bad('Busy right now. Please try again.', 503)
 }
+const SKIP_WRITE = Symbol('skip write')
+const TRACTION_SOURCES = ['x', 'producthunt', 'reddit', 'hackernews', 'indiehackers', 'peerlist', 'betalist', 'uneed', 'friends', 'search', 'shared', 'direct', 'other']
+const tractionDay = ms => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).map(p => [p.type, p.value]))
+  return `${parts.year}-${parts.month}-${parts.day}`
+}
+const shiftDay = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const trackingAllowed = req => (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production') && req.headers.dnt !== '1' && req.headers['sec-gpc'] !== '1' && !(req.body && req.body.optOut === true)
+function markActive(u, day) {
+  if (!u || u.admin) return false
+  u.activeDays = u.activeDays || []
+  if (u.activeDays.includes(day)) return false
+  u.activeDays.push(day)
+  u.activeDays = u.activeDays.sort().filter(d => d >= shiftDay(day, -89))
+  u.firstActive = u.firstActive || day
+  return true
+}
+function tractionSummary(db) {
+  const today = tractionDay(Date.now()), start = shiftDay(today, -6), previous = shiftDay(today, -13)
+  const users = db.users.filter(u => !u.admin), ids = new Set(users.map(u => u.id))
+  const reviews = db.reviews.filter(r => ids.has(r.uid))
+  const byUser = new Map(users.map(u => [u.id, []]))
+  for (const r of reviews) byUser.get(r.uid).push(r)
+  const reviewDay = r => {
+    const t = r.created ? Date.parse(r.created) : Math.floor(r.id / 10)
+    return Number.isFinite(t) ? tractionDay(t) : ''
+  }
+  let active = 0, returning = 0, returningReviewers = 0, newAccounts = 0
+  const sources = new Map()
+  for (const u of users) {
+    const rs = byUser.get(u.id)
+    const rd = rs.map(reviewDay).filter(Boolean).sort()
+    const created = Number.isFinite(u.id) && u.id > 1000000000000 ? tractionDay(u.id) : ''
+    if (created >= start && created <= today) newAccounts++
+    const days = u.tractionOptOut ? [] : [...new Set([...(u.activeDays || []), ...rd])].filter(d => d <= today).sort()
+    const recent = days.filter(d => d >= start)
+    if (recent.length) active++
+    const first = [created, u.firstActive, ...days].filter(Boolean).sort()[0]
+    if (recent.some(d => first && d > first)) returning++
+    if (rd.length && recent.some(d => d > rd[0])) returningReviewers++
+    const key = TRACTION_SOURCES.includes(u.source) ? u.source : 'unknown'
+    const row = sources.get(key) || { source: key, accounts: 0, reviewers: 0, reviews: 0 }
+    row.accounts++
+    if (rs.length) row.reviewers++
+    row.reviews += rs.length
+    sources.set(key, row)
+  }
+  const month = today.slice(0, 7), b = db.tractionBudget || {}
+  return {
+    start, end: today, timezone: 'America/Los_Angeles',
+    accounts: users.length, newAccounts,
+    reviews: reviews.length, reviewers: [...byUser.values()].filter(r => r.length).length,
+    reviewsThisWeek: reviews.filter(r => { const d = reviewDay(r); return d >= start && d <= today }).length,
+    reviewsPreviousWeek: reviews.filter(r => { const d = reviewDay(r); return d >= previous && d < start }).length,
+    activeUsers: active, returningUsers: returning, returningReviewers,
+    sources: [...sources.values()].sort((a, b) => b.accounts - a.accounts),
+    trackingStarted: db.tractionStarted || null,
+    visitWritesToday: b.day === today ? b.daily : 0,
+    visitWritesThisMonth: b.month === month ? b.monthly : 0,
+    dailyLimit: 15, monthlyLimit: 300,
+    cappedToday: (b.day === today && b.daily >= 15) || (b.month === month && b.monthly >= 300)
+  }
+}
+
+function needsVisit(d, u, today) {
+  if (!u || u.admin) return false
+  const start = shiftDay(today, -6)
+  const rd = d.reviews.filter(r => r.uid === u.id).map(r => {
+    const t = r.created ? Date.parse(r.created) : Math.floor(r.id / 10)
+    return Number.isFinite(t) ? tractionDay(t) : ''
+  }).filter(Boolean)
+  const days = u.tractionOptOut ? [] : [...(u.activeDays || []), ...rd].filter(x => x <= today)
+  const recent = days.filter(x => x >= start)
+  if (!recent.length) return true
+  const created = Number.isFinite(u.id) && u.id > 1000000000000 ? tractionDay(u.id) : ''
+  const first = [created, u.firstActive, ...days].filter(Boolean).sort()[0]
+  if (today > first && !recent.some(x => x > first)) return true
+  const firstReview = [...rd].sort()[0]
+  if (firstReview && today > firstReview && !recent.some(x => x > firstReview)) return true
+  return false
+}
+
 const view = (db, { reports, ...r }) => ({ ...r, name: (db.users.find(u => u.id === r.uid) || {}).name || 'User' })
 const login = (res, u) => {
   const v = u.id + '.' + (Date.now() + 5184000000)
@@ -112,6 +195,10 @@ module.exports = async (req, res) => {
       }
       if (a === 'product') return send({ items: list(r => r.pkey === str(req.query.k, 80)) })
       need()
+      if (a === 'traction') {
+        if (!me.admin) throw new Bad('Admins only.', 403)
+        return send(tractionSummary(db))
+      }
       if (a === 'mine') return send({ items: list(r => r.uid === me.id) })
       if (a === 'reports') {
         if (!me.admin) throw new Bad('Admins only.', 403)
@@ -132,7 +219,13 @@ module.exports = async (req, res) => {
         if (pw.length < 8) throw new Bad('Use at least 8 characters for your password.')
         const salt = crypto.randomBytes(16).toString('hex')
         const u = { id: Date.now(), email, name, pw: salt + ':' + hashPw(pw, salt) }
-        await update(d => { if (d.users.some(x => x.email === email)) throw new Bad('That email already has an account. Sign in instead.'); d.users.push(u) })
+        if (trackingAllowed(req)) {
+          u.source = TRACTION_SOURCES.includes(b.source) ? b.source : 'unknown'
+          markActive(u, tractionDay(Date.now()))
+        } else if (req.headers.dnt === '1' || req.headers['sec-gpc'] === '1' || b.optOut === true) u.tractionOptOut = true
+        await update(d => { if (d.users.some(x => x.email === email)) throw new Bad('That email already has an account. Sign in instead.'); d.users.push(u)
+          if (u.activeDays && !d.tractionStarted) d.tractionStarted = tractionDay(Date.now())
+        })
         login(res, u)
       } else {
         const u = db.users.find(x => x.email === email), [salt, h] = u ? u.pw.split(':') : ['x', 'y']
@@ -143,6 +236,35 @@ module.exports = async (req, res) => {
     }
     if (a === 'signout') { res.setHeader('Set-Cookie', 'sr=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'); return send({ ok: true }) }
     need()
+    if (a === 'traction-visit') {
+      if (me.admin || !trackingAllowed(req)) return send({ ok: true })
+      const today = tractionDay(Date.now()), month = today.slice(0, 7)
+      if (!needsVisit(db, me, today)) return send({ ok: true })
+      const limited = d => {
+        const b = d.tractionBudget || {}
+        return (b.day === today ? b.daily : 0) >= 15 || (b.month === month ? b.monthly : 0) >= 300
+      }
+      if (limited(db)) {
+        // Do not spend another storage write just to record that the limit was reached.
+        return send({ ok: true, capped: true })
+      }
+      limit('traction:' + me.id, 5)
+      await update(d => {
+        const u = d.users.find(x => x.id === me.id)
+        if (!needsVisit(d, u, today)) return SKIP_WRITE
+        if (limited(d)) return SKIP_WRITE
+        const old = d.tractionBudget || {}
+        d.tractionBudget = {
+          day: today, month,
+          daily: (old.day === today ? old.daily : 0) + 1,
+          monthly: (old.month === month ? old.monthly : 0) + 1
+        }
+        delete u.tractionOptOut
+        markActive(u, today)
+        if (!d.tractionStarted) d.tractionStarted = today
+      })
+      return send({ ok: true })
+    }
     if (a === 'post') {
       const product = str(b.product, 80), rating = parseInt(b.rating), img = Buffer.from(String(b.photo || ''), 'base64')
       if (!product) throw new Bad('Enter the product name.')
@@ -152,7 +274,7 @@ module.exports = async (req, res) => {
       if (db.reviews.filter(r => r.uid === me.id && Date.now() - r.id / 10 < 3600000).length >= 15) throw new Bad('Too many posts. Please try again later.', 429)
       const rid = Date.now() * 10 + crypto.randomInt(10), k = product.toLowerCase()
       await blob.put(`photos/${rid}.jpg`, img, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false })
-      await update(d => { d.reviews.push({ id: rid, uid: me.id, product, pkey: k, category: CATS.includes(b.category) ? b.category : 'Other', rating, body: String(b.body || '').trim().slice(0, 1000), created: new Date().toISOString() }) })
+      await update(d => { d.reviews.push({ id: rid, uid: me.id, product, pkey: k, category: CATS.includes(b.category) ? b.category : 'Other', rating, body: String(b.body || '').trim().slice(0, 1000), created: new Date().toISOString() }); if (trackingAllowed(req)) { const u = d.users.find(x => x.id === me.id); if (u && !u.tractionOptOut) { markActive(u, tractionDay(Date.now())); if (!u.admin && !d.tractionStarted) d.tractionStarted = tractionDay(Date.now()) } } })
       return send({ k })
     }
     if (a === 'claim') {

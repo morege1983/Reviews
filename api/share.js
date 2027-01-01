@@ -32,7 +32,7 @@ ${body || `<img class="hero" src="${esc(img)}" alt="">
 <p>${esc(desc)}</p>
 <a class="cta" href="${esc(to || '/')}">Open on SnagReview</a>`}
 <footer><a href="/">Home</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
-</main></body></html>`
+</main><script src="/traction.js" defer></script></body></html>`
 }
 
 function missingPage() {
