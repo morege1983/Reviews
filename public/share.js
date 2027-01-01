@@ -1,4 +1,5 @@
-const SITE = 'https://snagreview.vercel.app'
+(() => {
+const SITE = (typeof location !== 'undefined' && location.origin) ? location.origin : 'https://snagreview.vercel.app'
 const gold = '#e8b955'
 function stars(n) { n = Math.round(n); return '★'.repeat(n) + '☆'.repeat(5 - n) }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s }
@@ -23,8 +24,8 @@ async function open(opts) {
     try { await navigator.share({ title: opts.title, text: opts.text, url: opts.url, files }); return } catch (e) { if (e.name === 'AbortError') return }
   }
   if (navigator.share) { try { await navigator.share({ title: opts.title, text: opts.text, url: opts.url }); return } catch (e) { if (e.name === 'AbortError') return } }
-  await navigator.clipboard.writeText(opts.url)
-  alert('Link copied')
+  try { await navigator.clipboard.writeText(opts.url); alert('Link copied') }
+  catch { prompt('Copy this link', opts.url) }
 }
 const shareApp = () => open({ title: 'SnagReview', text: 'Check out SnagReview. Snap a photo of a product and share your review!', url: SITE + '/' })
 const shareReview = r => open({ title: r.product, url: SITE + '/r/' + r.id, file: null,
@@ -34,10 +35,59 @@ const shareProduct = (p, items) => {
   open({ id: p.id, name: p.product, rating: avg, sub, title: p.product, url: `${SITE}/p/${p.id}`, text: `${p.product}: ${avg.toFixed(1)} out of 5 ${stars(avg)} (${n} review${n > 1 ? 's' : ''}) on SnagReview` })
 }
 function btn(label, fn) { const b = document.createElement('button'); b.className = 'link'; b.textContent = label; b.onclick = fn; return b }
-function wire() {
-  const main = document.querySelector('#main'), h = location.hash.slice(1)
-  if (!h) { if (!main.querySelector('.link') && !main.textContent.startsWith('Loading')) main.append(btn('Share SnagReview', shareApp)); return }
-  if (h === 'me') main.querySelector('h3')?.before(btn('Invite friends to SnagReview', shareApp))
+function reviewFromCard(el, fallbackProduct) {
+  const img = el.querySelector('img'), id = +(new URL(img && img.src || '', location.origin).searchParams.get('id') || 0)
+  const product = (el.querySelector('b') && el.querySelector('b').textContent) || fallbackProduct || ''
+  const rating = ((el.querySelector('.stars') && el.querySelector('.stars').textContent) || '').split('★').length - 1
+  const body = (el.querySelector('p') && el.querySelector('p').textContent) || ''
+  return id ? { id, product, rating, body } : null
 }
+async function productItems() {
+  const h = location.hash.slice(1)
+  if (!h.startsWith('p/')) return []
+  const r = await fetch('/api/app?a=product&k=' + encodeURIComponent(decodeURIComponent(h.slice(2))))
+  const d = await r.json().catch(() => ({ items: [] }))
+  return d.items || []
+}
+let wiring = 0
+async function wire() {
+  const ticket = ++wiring
+  const main = document.querySelector('#main'), h = location.hash.slice(1)
+  if (!main || main.textContent.startsWith('Loading')) return
+  if (!h) { if (!main.querySelector('.share-app') && !main.querySelector('.link')) { const b = btn('Share SnagReview', shareApp); b.classList.add('share-app'); main.append(b) } return }
+  if (h === 'me') {
+    const head = main.querySelector('h3')
+    if (head && !main.querySelector('.share-app')) { const b = btn('Invite friends to SnagReview', shareApp); b.classList.add('share-app'); head.before(b) }
+  }
+  if (h.startsWith('p/')) {
+    const items = await productItems()
+    if (ticket !== wiring || !items.length) return
+    const p = items[0], host = main.querySelector('h2') && main.querySelector('h2').parentElement
+    if (host && !host.querySelector('.share-product')) {
+      const b = btn('Share product', () => shareProduct(p, items)); b.classList.add('share-product'); host.append(b)
+    }
+    main.querySelectorAll('.rev').forEach((el, i) => {
+      if (el.querySelector('.share-review')) return
+      const r = items[i] || reviewFromCard(el, p.product)
+      if (!r) return
+      const b = btn('Share review', () => shareReview(r)); b.classList.add('share-review')
+      el.querySelector('div').append(b)
+    })
+    return
+  }
+  const productName = (main.querySelector('h2') && main.querySelector('h2').textContent) || ''
+  main.querySelectorAll('.rev').forEach(el => {
+    if (el.querySelector('.share-review')) return
+    const r = reviewFromCard(el, productName)
+    if (!r) return
+    const b = btn('Share review', () => shareReview(r)); b.classList.add('share-review')
+    el.querySelector('div').append(b)
+  })
+}
+window.shareApp = shareApp
+window.shareReview = shareReview
+window.shareProduct = shareProduct
 addEventListener('hashchange', () => setTimeout(wire, 50))
+new MutationObserver(() => wire()).observe(document.getElementById('main') || document.body, { childList: true, subtree: true })
 setTimeout(wire, 100)
+})()

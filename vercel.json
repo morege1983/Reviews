@@ -3,6 +3,10 @@
   "buildCommand": "node build.js",
   "outputDirectory": "public",
   "regions": ["sfo1"],
+  "cleanUrls": true,
+  "redirects": [
+    { "source": "/pricing", "destination": "/about", "permanent": false }
+  ],
   "rewrites": [
     { "source": "/r/:id", "destination": "/api/share?t=r&id=:id" },
     { "source": "/p/:id", "destination": "/api/share?t=p&id=:id" }

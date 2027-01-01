@@ -73,6 +73,8 @@ main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
 .rate button{font-size:38px;color:#e8b955;padding:4px 4px}
 .err{color:#ff8a8a;margin-top:10px}
 .scan-status{font-size:13px;color:#aaa;margin:6px 0}
+footer.site{padding:8px 16px 24px;text-align:center;color:#777;font-size:13px}
+footer.site a{color:#aaa;margin:0 8px}
 noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
 </style>
 </head>
@@ -84,6 +86,7 @@ noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
   <div id="tools"><input id="q" type="search" placeholder="Search products..."><div class="cats" id="cats"></div></div>
 </header>
 <main id="main"></main>
+<footer class="site"><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
 </div>
 <button class="fab" id="fab">📷 Post a review</button>
 <div id="sheet"><div class="panel" id="panel"></div></div>
@@ -218,5 +221,6 @@ onhashchange=()=>route();
 loadMe().catch(()=>{}).then(()=>route());
 </script>
 <script src="/scan.js"></script>
+<script src="/share.js"></script>
 </body>
 </html>

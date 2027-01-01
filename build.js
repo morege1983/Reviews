@@ -5,7 +5,7 @@ const patch = (f, pairs) => {
   for (const [a, b] of pairs) { if (!s.includes(a)) throw new Error('Patch target missing in ' + f + ': ' + a); s = s.replace(a, () => b) }
   fs.writeFileSync(f, s)
 }
-patch('public/index.html', [['</body>', '<script src="/scan.js"></script><script src="/share.js"></script>\n</body>'],
+patch('public/index.html', [['</body>', `${fs.readFileSync('public/index.html', 'utf8').includes('src="/share.js"') ? '' : '<script src="/scan.js"></script><script src="/share.js"></script>\n'}</body>`],
   ['<title>', `<meta name="description" content="Snap a photo of a product and share your review.">
 <meta property="og:type" content="website"><meta property="og:site_name" content="SnagReview"><meta property="og:title" content="SnagReview">
 <meta property="og:description" content="Snap a photo of a product and share your review."><meta property="og:url" content="https://snagreview.vercel.app/">
@@ -19,11 +19,5 @@ fs.appendFileSync('api/app.js', `
 module.exports.byCode = async code => {
   const { db } = await load(), r = [...db.reviews].reverse().find(x => x.code && +x.code === +code)
   return r ? { ...(r.info || {}), name: r.product, category: r.category, k: r.pkey, source: 'SnagReview' } : null
-}
-module.exports.shareInfo = async id => {
-  const { db } = await load(), r = db.reviews.find(x => x.id === id)
-  if (!r) return null
-  const all = db.reviews.filter(x => x.pkey === r.pkey)
-  return { r: view(db, r), n: all.length, avg: all.reduce((s, x) => s + x.rating, 0) / all.length }
 }
 `)

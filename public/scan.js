@@ -1,4 +1,5 @@
 // barcode scanner — patched by build.js
+(() => {
 const out = document.createElement('div')
 out.style.cssText = 'margin:8px 0;font-size:14px;color:#ccc'
 function note(s) { out.textContent = s }
@@ -35,3 +36,4 @@ function attach() {
 }
 new MutationObserver(attach).observe(document.body, { childList: true, subtree: true })
 attach()
+})()
