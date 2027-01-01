@@ -186,3 +186,11 @@ module.exports = async (req, res) => {
     res.status(e.s || 500).json({ error: e.s ? e.message : 'Something went wrong. Please try again.' })
   }
 }
+module.exports.shareInfo = async id => {
+  const { db } = await load(), r = db.reviews.find(x => x.id === id)
+  if (!r) return null
+  const all = db.reviews.filter(x => x.pkey === r.pkey)
+  let photo = false
+  try { photo = !!(await read(`photos/${r.id}.jpg`, true)) } catch {}
+  return { r: view(db, r), n: all.length, avg: all.reduce((s, x) => s + x.rating, 0) / all.length, photo }
+}
