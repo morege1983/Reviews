@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f0f">
+<meta name="description" content="Send feedback or a bug report to SnagReview.">
+<title>Feedback · SnagReview</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f0f0f;color:#f5f5f5;line-height:1.5}
+a{color:#e8b955}
+.wrap{max-width:560px;margin:0 auto;padding:28px 20px 48px}
+.logo{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;color:#fff;text-decoration:none;margin-bottom:16px}
+.logo img{width:38px;height:38px;border-radius:9px}
+.beta-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+.beta{display:inline-block;background:#2a2416;color:#e8b955;border:1px solid #5a4a22;font-size:12px;font-weight:600;letter-spacing:.02em;padding:4px 10px;border-radius:999px}
+.feedback-link{color:#e8b955;font-size:13px;font-weight:600}
+h1{font-size:28px;margin-bottom:8px}
+p{color:#ccc;margin:0 0 14px}
+label{display:block;margin-top:12px;color:#ddd;font-size:14px}
+input,select,textarea{width:100%;padding:13px 14px;border-radius:12px;border:1px solid #2c2c2c;background:#1a1a1a;color:#fff;margin-top:6px;font:inherit}
+.btn{width:100%;padding:14px;border:0;border-radius:12px;background:#fff;color:#000;font-weight:600;margin-top:16px;cursor:pointer}
+.btn:disabled{opacity:.5}
+.err{color:#ff8a8a;margin-top:10px}
+.ok{background:#1a1a1a;border:1px solid #333;border-radius:14px;padding:18px}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+footer{margin-top:32px;font-size:13px}
+footer a{color:#aaa;margin-right:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="logo" href="/"><img src="/icon.svg" alt="">SnagReview</a>
+  <div class="beta-row"><span class="beta" role="status">Beta, in development</span><a class="feedback-link" href="/feedback">Feedback</a></div>
+  <h1>Feedback</h1>
+  <p>Tell us what is working, what is confusing, or what broke. SnagReview is in beta, so reports help a lot.</p>
+  <div id="thanks" class="ok" hidden>
+    <h2>Thanks</h2>
+    <p>Your note was sent. If you left an email, we may follow up.</p>
+    <p><a href="/">Back to SnagReview</a></p>
+  </div>
+  <form id="form">
+    <label>Type
+      <select name="type" required>
+        <option value="feedback">Feedback</option>
+        <option value="bug">Bug report</option>
+      </select>
+    </label>
+    <label>Message
+      <textarea name="message" rows="6" maxlength="2000" required placeholder="What happened, or what should we improve?"></textarea>
+    </label>
+    <label>Email for follow-up (optional)
+      <input name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com">
+    </label>
+    <label>Page you came from
+      <input name="page" maxlength="300" readonly>
+    </label>
+    <label class="hp">Company<input name="company" tabindex="-1" autocomplete="off"></label>
+    <div class="err" id="err"></div>
+    <button class="btn" type="submit">Send</button>
+  </form>
+  <footer><a href="/">Home</a><a href="/about">About</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
+</div>
+<script>
+const params = new URLSearchParams(location.search)
+const from = params.get('from') || document.referrer || ''
+document.querySelector('[name=page]').value = from.slice(0, 300)
+document.querySelector('.feedback-link').href = '/feedback?from=' + encodeURIComponent(location.pathname + location.search)
+document.getElementById('form').onsubmit = async e => {
+  e.preventDefault()
+  const f = e.target, err = document.getElementById('err'), btn = f.querySelector('.btn')
+  err.textContent = ''
+  const message = f.message.value.trim()
+  if (message.length < 8) { err.textContent = 'Please write a bit more detail.'; return }
+  btn.disabled = true
+  try {
+    const r = await fetch('/api/app?a=feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: f.type.value, message, email: f.email.value, page: f.page.value, company: f.company.value }) })
+    const d = await r.json().catch(() => ({ error: 'Something went wrong. Please try again.' }))
+    if (!r.ok || d.error) throw new Error(d.error || 'Something went wrong.')
+    f.hidden = true
+    document.getElementById('thanks').hidden = false
+  } catch (x) { err.textContent = x.message }
+  btn.disabled = false
+}
+</script>
+</body>
+</html>

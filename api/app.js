@@ -23,7 +23,9 @@ const read = async (p, useCache) => {
 }
 async function load() {
   const r = await read(DB, false)
-  return r ? { db: JSON.parse(r.buf), etag: r.etag.replace(/^W\//, '') } : { db: { users: [], reviews: [] }, etag: null }
+  const db = r ? JSON.parse(r.buf) : { users: [], reviews: [], feedback: [] }
+  db.users = db.users || []; db.reviews = db.reviews || []; db.feedback = db.feedback || []
+  return r ? { db, etag: r.etag.replace(/^W\//, '') } : { db, etag: null }
 }
 async function update(fn) {
   for (let i = 0; i < 5; i++) {
@@ -122,6 +124,30 @@ module.exports = async (req, res) => {
     if (req.method !== 'POST' || !String(req.headers['content-type']).includes('application/json')) throw new Bad('Bad request')
     const b = req.body || {}, ip = String(req.headers['x-forwarded-for'] || 'x').split(',')[0], id = parseInt(b.id) || 0
 
+    if (a === 'feedback') {
+      if (str(b.company, 80)) return send({ ok: true })
+      const kind = b.type === 'bug' || b.type === 'feedback' ? b.type : ''
+      const message = String(b.message || '').trim()
+      const email = str(b.email, 200).toLowerCase()
+      const page = str(b.page, 300)
+      if (!kind) throw new Bad('Pick feedback or a bug report.')
+      if (message.length < 8) throw new Bad('Please write a bit more detail.')
+      if (message.length > 2000) throw new Bad('Please keep the message under 2000 characters.')
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Bad('Enter a valid email, or leave it blank.')
+      limit('fb:' + ip, 5)
+      await update(d => {
+        d.feedback = d.feedback || []
+        d.feedback.push({ id: Date.now(), type: kind, message, email, page, created: new Date().toISOString() })
+        if (d.feedback.length > 500) d.feedback = d.feedback.slice(-500)
+      })
+      return send({ ok: true })
+    }
+    if (a === 'feedback-admin') {
+      limit('fba:' + ip, 10)
+      const code = process.env.FEEDBACK_ADMIN_CODE
+      if (!code || !same(String(b.code || ''), code)) throw new Bad('That code is not right.', 403)
+      return send({ items: [...(db.feedback || [])].reverse() })
+    }
     if (a === 'signup' || a === 'signin') {
       const email = str(b.email, 200).toLowerCase(), pw = String(b.password || '').slice(0, 200)
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Bad('Enter a valid email.')

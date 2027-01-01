@@ -73,6 +73,10 @@ main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
 .rate button{font-size:38px;color:#e8b955;padding:4px 4px}
 .err{color:#ff8a8a;margin-top:10px}
 .scan-status{font-size:13px;color:#aaa;margin:6px 0}
+.beta-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.beta{display:inline-block;background:#2a2416;color:#e8b955;border:1px solid #5a4a22;font-size:12px;font-weight:600;letter-spacing:.02em;padding:4px 10px;border-radius:999px}
+.feedback-link{color:#e8b955;font-size:13px;font-weight:600}
+.panel .beta-row{margin:10px 0 2px}
 footer.site{padding:8px 16px 24px;text-align:center;color:#777;font-size:13px}
 footer.site a{color:#aaa;margin:0 8px}
 noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
@@ -82,6 +86,7 @@ noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
 <div id="app">
 <header>
   <div class="top"><button class="logo" id="home"><img src="/icon.svg" alt="">SnagReview</button><div id="acct"></div></div>
+  <div class="beta-row"><span class="beta" role="status">Beta, in development</span><a class="feedback-link" href="/feedback">Feedback</a></div>
   <div class="pitch"><strong>Snap a photo of a product and share your review.</strong></div>
   <div id="tools"><input id="q" type="search" placeholder="Search products..."><div class="cats" id="cats"></div></div>
 </header>
@@ -109,6 +114,9 @@ async function api(a,body,qs={}){
   return d;
 }
 function sheet(title,html){$('#panel').innerHTML=`<div class="top"><h2>${title}</h2><button class="x" onclick="shut()" aria-label="Close">✕</button></div>${html}`;$('#sheet').classList.add('on')}
+const fromPage=()=>'/feedback?from='+encodeURIComponent(location.pathname+location.search+location.hash)
+const betaNote=()=>`<div class="beta-row"><span class="beta" role="status">Beta, in development</span><a class="feedback-link" href="${fromPage()}">Feedback</a></div>`
+function markFeedback(){document.querySelectorAll('a.feedback-link').forEach(a=>{a.href=fromPage()})}
 function shut(){$('#sheet').classList.remove('on')}
 function form(fn){const f=$('#panel form');f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.btn'),er=f.querySelector('.err');b.disabled=true;er.textContent='';try{await fn(Object.fromEntries(new FormData(f)))}catch(x){er.textContent=x.message}b.disabled=false}}
 const end=t=>`<div class="err"></div><button class="btn">${t}</button></form>`;
@@ -116,7 +124,7 @@ const end=t=>`<div class="err"></div><button class="btn">${t}</button></form>`;
 async function loadMe(){me=(await api('me')).me;$('#acct').innerHTML=me?(me.admin?'<button class="pill red" onclick="go(\'admin\')">Admin</button>':'')+'<button class="pill" onclick="go(\'me\')">Profile</button>':'<button class="pill" onclick="after=null;auth()">Sign in</button>'}
 function auth(up,next){
   after=next||after;
-  sheet(up?'Create account':'Sign in',`<form>${up?'<input name="name" placeholder="Display name (public)" maxlength="30" required>':''}
+  sheet(up?'Create account':'Sign in',`${betaNote()}<form>${up?'<input name="name" placeholder="Display name (public)" maxlength="30" required>':''}
   <input name="email" type="email" placeholder="Email" autocomplete="email" required>
   <input name="password" type="password" placeholder="Password${up?' (8+ characters)':''}" autocomplete="${up?'new-password':'current-password'}" required>${end(up?'Create account':'Sign in')}
   <button class="link" onclick="auth(${!up})">${up?'Already have an account? Sign in':'New here? Create an account'}</button>`);
@@ -217,7 +225,8 @@ $('#cats').onclick=e=>{const b=e.target.closest('.cat');if(!b)return;cat=b.datas
 let t;$('#q').oninput=()=>{clearTimeout(t);t=setTimeout(()=>route(1),250)};
 $('#home').onclick=()=>go('');$('#fab').onclick=()=>compose();
 $('#sheet').onclick=e=>{if(e.target.id==='sheet')shut()};
-onhashchange=()=>route();
+onhashchange=()=>{markFeedback();route()};
+markFeedback();
 loadMe().catch(()=>{}).then(()=>route());
 </script>
 <script src="/scan.js"></script>
