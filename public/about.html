@@ -14,6 +14,9 @@ a{color:#e8b955}
 .wrap{max-width:640px;margin:0 auto;padding:28px 20px 48px}
 .logo{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;color:#fff;text-decoration:none;margin-bottom:22px}
 .logo img{width:38px;height:38px;border-radius:9px}
+.beta-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+.beta{display:inline-block;background:#2a2416;color:#e8b955;border:1px solid #5a4a22;font-size:12px;font-weight:600;letter-spacing:.02em;padding:4px 10px;border-radius:999px}
+.feedback-link{color:#e8b955;font-size:13px;font-weight:600}
 h1{font-size:28px;margin-bottom:12px}
 p{color:#ccc;margin:0 0 14px}
 footer{margin-top:32px;font-size:13px}
@@ -23,8 +26,10 @@ footer a{color:#aaa;margin-right:12px}
 <body>
 <div class="wrap">
   <a class="logo" href="/"><img src="/icon.svg" alt="">SnagReview</a>
+  <div class="beta-row"><span class="beta" role="status">Beta, in development</span><a class="feedback-link" href="/feedback">Feedback</a></div>
+  <script>document.querySelector('.feedback-link').href='/feedback?from='+encodeURIComponent(location.pathname+location.search+location.hash)</script>
   <h1>About SnagReview</h1>
-  <p>SnagReview is a mobile-first site for photo reviews. Snap a picture of a product, add a star rating, and share what you think.</p>
+  <p>SnagReview is a mobile-first site for photo reviews. It is in beta and still in development. Snap a picture of a product, add a star rating, and share what you think.</p>
   <p>The home feed groups reviews by product so you can see photos, average ratings, and what other people wrote. You can search, filter by category, and open a product to read every review.</p>
   <p>Share a product or a single review with a link. Anyone who opens it can read the review and jump into the app.</p>
   <p><a href="/">Open SnagReview</a></p>

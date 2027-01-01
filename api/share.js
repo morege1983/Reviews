@@ -25,8 +25,13 @@ a.cta{display:inline-block;margin-top:8px;color:#e8b955;font-weight:600}
 footer{margin-top:36px;font-size:13px}
 footer a{color:#aaa;margin:0 8px}
 .draft{display:inline-block;background:#2c2c2c;color:#bbb;font-size:12px;padding:3px 9px;border-radius:10px;margin-bottom:10px}
+.beta-row{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:0 0 16px}
+.beta{display:inline-block;background:#2a2416;color:#e8b955;border:1px solid #5a4a22;font-size:12px;font-weight:600;letter-spacing:.02em;padding:4px 10px;border-radius:999px}
+.feedback-link{color:#e8b955;font-size:13px;font-weight:600}
 </style></head>
 <body><main>
+<p class="beta-row"><span class="beta" role="status">Beta, in development</span><a class="feedback-link" href="/feedback">Feedback</a></p>
+<script>document.querySelector('.feedback-link').href='/feedback?from='+encodeURIComponent(location.pathname+location.search+location.hash)</script>
 ${body || `<img class="hero" src="${esc(img)}" alt="">
 <h1>${esc(title)}</h1>
 <p>${esc(desc)}</p>
