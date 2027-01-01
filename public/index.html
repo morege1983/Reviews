@@ -6,7 +6,14 @@
 <meta name="theme-color" content="#0f0f0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="SnagReview">
-<title>SnagReview</title>
+<meta name="description" content="Snap a photo of any product and share your review. Real photos, real ratings, from real people.">
+<meta property="og:title" content="SnagReview">
+<meta property="og:description" content="Snap a photo of any product and share your review. Real photos, real ratings, from real people.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://snagreview.vercel.app">
+<meta property="og:image" content="https://snagreview.vercel.app/api/app?a=icon">
+<meta name="twitter:card" content="summary">
+<title>SnagReview — Snap a photo, share your review</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="apple-touch-icon" href="/api/app?a=icon">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -16,11 +23,13 @@
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f0f0f;color:#f5f5f5;line-height:1.4}
 button,input,select,textarea{font:inherit;font-size:16px}
 button{cursor:pointer;border:0;color:inherit;background:none}
-#app{max-width:560px;margin:auto;padding-bottom:110px}
+#app{max-width:1200px;margin:auto;padding-bottom:110px}
 header{position:sticky;top:0;background:#0f0f0f;padding:14px 16px 10px;z-index:5;border-bottom:1px solid #222}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .logo{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700}
 .logo img{width:38px;height:38px;border-radius:9px}
+.pitch{padding:8px 16px 0;color:#ccc;font-size:15px}
+.pitch strong{color:#fff}
 .pill{background:#222;padding:8px 14px;border-radius:20px;font-size:14px;margin-left:6px}
 .pill.red{background:#d63a3a}
 input,select,textarea{width:100%;padding:13px 14px;border-radius:12px;border:1px solid #2c2c2c;background:#1a1a1a;color:#fff;margin-top:10px}
@@ -28,23 +37,25 @@ input,select,textarea{width:100%;padding:13px 14px;border-radius:12px;border:1px
 .cats::-webkit-scrollbar{display:none}
 .cat{background:#222;color:#ccc;padding:7px 14px;border-radius:20px;font-size:14px;white-space:nowrap}
 .cat.on{background:#fff;color:#000}
-main{padding:16px;display:flex;flex-direction:column;gap:16px}
+main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:700px){main{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1000px){main{grid-template-columns:repeat(3,1fr)}}
 .card{background:#1a1a1a;border-radius:16px;overflow:hidden;cursor:pointer;display:block;width:100%;text-align:left}
-.card img,.hero{width:100%;height:280px;object-fit:cover;display:block}
+.card img,.hero{width:100%;height:240px;object-fit:cover;display:block}
 .hero{border-radius:16px;height:320px}
 .info{padding:14px 16px}
 .badge{display:inline-block;align-self:flex-start;background:#2c2c2c;color:#bbb;font-size:12px;padding:3px 9px;border-radius:10px;margin-bottom:6px}
 .stars{color:#e8b955;letter-spacing:1px}
 .stars span,small,.muted{color:#999;letter-spacing:0}
-.msg{text-align:center;color:#999;padding:40px 10px}
+.msg{text-align:center;color:#999;padding:40px 10px;grid-column:1/-1}
 .fab{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#fff;color:#000;font-weight:700;padding:16px 28px;border-radius:40px;box-shadow:0 6px 24px #000a;z-index:6}
-.rev{display:flex;gap:12px;background:#1a1a1a;padding:12px;border-radius:14px}
+.rev{display:flex;gap:12px;background:#1a1a1a;padding:12px;border-radius:14px;grid-column:1/-1}
 .rev img{width:84px;height:84px;object-fit:cover;border-radius:10px;flex-shrink:0;cursor:pointer}
 .rev div{min-width:0;flex:1;overflow-wrap:anywhere}
 .rev p{margin:4px 0;white-space:pre-wrap}
 .link{color:#aaa;font-size:14px;text-decoration:underline;margin:6px 14px 0 0}
-.back{align-self:flex-start;color:#ccc}
-.box{background:#1a1a1a;border:1px solid #333;border-radius:14px;padding:14px}
+.back{align-self:flex-start;color:#ccc;grid-column:1/-1}
+.box{background:#1a1a1a;border:1px solid #333;border-radius:14px;padding:14px;grid-column:1/-1}
 .why{color:#ff8a8a;margin-bottom:10px;font-size:14px}
 .row{display:flex;gap:8px;margin-top:12px}
 .btn{flex:1;width:100%;padding:14px;border-radius:12px;background:#fff;color:#000;font-weight:600;margin-top:14px}
@@ -61,18 +72,24 @@ main{padding:16px;display:flex;flex-direction:column;gap:16px}
 #prev{width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin-top:14px}
 .rate button{font-size:38px;color:#e8b955;padding:4px 4px}
 .err{color:#ff8a8a;margin-top:10px}
+noscript{display:block;padding:40px 20px;text-align:center;color:#ccc}
 </style>
 </head>
 <body>
 <div id="app">
 <header>
   <div class="top"><button class="logo" id="home"><img src="/icon.svg" alt="">SnagReview</button><div id="acct"></div></div>
+  <div class="pitch"><strong>Snap a photo of a product and share your review.</strong></div>
   <div id="tools"><input id="q" type="search" placeholder="Search products..."><div class="cats" id="cats"></div></div>
 </header>
 <main id="main"></main>
 </div>
 <button class="fab" id="fab">📷 Post a review</button>
 <div id="sheet"><div class="panel" id="panel"></div></div>
+<noscript>
+  <p>SnagReview — Snap a photo of any product and share your review.</p>
+  <p>This app works best with JavaScript enabled.</p>
+</noscript>
 <script>
 const CATS=['Electronics','Clothing','Home','Beauty','Food','Sports','Other'];
 const $=s=>document.querySelector(s), main=$('#main');
@@ -139,7 +156,7 @@ const back='<button class="back" onclick="go(\'\')">← All products</button>';
 function go(h){if(location.hash.slice(1)===h)route();else location.hash=h}
 async function route(quiet){
   const n=++seq,h=location.hash.slice(1);
-  $('#tools').hidden=!!h;$('#fab').hidden=!!h;
+  $('#tools').hidden=!!h;$('#fab').hidden=!!h;$('.pitch').hidden=!!h;
   if(!quiet){main.innerHTML='<p class="msg">Loading...</p>';scrollTo(0,0)}
   try{
     let html;
