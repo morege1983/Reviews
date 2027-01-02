@@ -67,7 +67,7 @@ main{padding:16px;display:grid;grid-template-columns:1fr;gap:16px}
 .panel{background:#161616;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom))}
 .x{width:36px;height:36px;border-radius:50%;background:#2c2c2c}
 .pick{display:flex;gap:8px;margin:14px 0 4px}
-.pick label{flex:1;text-align:center;border:2px dashed #3a3a3a;border-radius:12px;padding:16px 6px;color:#ddd;cursor:pointer}
+.pick label,.pick .scanbtn{flex:1;text-align:center;border:2px dashed #3a3a3a;border-radius:12px;padding:16px 6px;color:#ddd;cursor:pointer}
 .pick input{display:none}
 #prev{width:100%;max-height:240px;object-fit:contain;border-radius:12px;margin-top:14px}
 .rate button{font-size:38px;color:#e8b955;padding:4px 4px}
@@ -142,7 +142,7 @@ function compose(name='',c='Other'){gated(()=>{
   sheet('New review',`<form><img id="prev" hidden alt="Preview"><div class="pick">
   <label>📷 Take photo<input type="file" accept="image/*" capture="environment" id="photo-cam"></label>
   <label>🖼 Choose photo<input type="file" accept="image/*" id="photo-file"></label>
-  <label>🏷️ Scan barcode<input type="file" accept="image/*" capture="environment" id="barcode-cam"></label></div>
+  <button type="button" class="scanbtn" id="barcode-scan">🏷️ Scan barcode</button></div>
   <div class="scan-status" id="scan-status"></div>
   <input name="product" list="names" placeholder="Product name" maxlength="80" required value="${esc(name)}">
   <datalist id="names">${Object.values(known).map(k=>`<option value="${esc(k.product)}">`).join('')}</datalist>
@@ -150,30 +150,17 @@ function compose(name='',c='Other'){gated(()=>{
   <div class="rate">${[1,2,3,4,5].map(n=>`<button type="button" data-n="${n}" aria-label="${n} stars">☆</button>`).join('')}</div>
   <textarea name="body" rows="3" maxlength="1000" placeholder="What do you think? (optional)"></textarea>${end('Post review')}`);
   const f=$('#panel form');
-  const status=document.getElementById('scan-status');
-  async function tryBarcode(file){
-    if(!('BarcodeDetector' in window)){status.textContent='Barcode scan needs a supported browser.';return}
-    try{
-      const det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128','code_39','qr_code']});
-      const bmp=await createImageBitmap(file);
-      const codes=await det.detect(bmp);
-      if(codes[0]){
-        const code=codes[0].rawValue;
-        status.textContent='Looking up '+code+'…';
-        const r=await fetch('/api/lookup?code='+encodeURIComponent(code));
-        const d=await r.json();
-        if(d.name){f.product.value=d.name;if(d.category)f.category.value=d.category;status.textContent='Found: '+d.name}
-        else status.textContent='Barcode '+code+' read. Type the product name below.';
-      }else status.textContent='No barcode found. Try again or type the name.';
-    }catch(e){status.textContent='Could not scan. Type the name manually.'}
-  }
   f.querySelectorAll('[type=file]').forEach(i=>i.onchange=async()=>{
     if(!i.files[0])return;
     try{
-      if(i.id==='barcode-cam'){await tryBarcode(i.files[0]);return}
       photo=await shrink(i.files[0]);$('#prev').src=photo;$('#prev').hidden=false
     }catch(e){f.querySelector('.err').textContent=e.message}
   });
+  const scanBtn=f.querySelector('#barcode-scan');
+  if(scanBtn) scanBtn.onclick=()=>{
+    if(window.SnagScan) SnagScan.openScan(SnagScan.applyCode);
+    else document.getElementById('scan-status').textContent='Scanner failed to load. Type the barcode numbers or product name.';
+  };
   f.product.oninput=()=>{const k=known[f.product.value.trim().toLowerCase()];if(k)f.category.value=k.category};
   const bs=f.querySelectorAll('.rate button');bs.forEach(b=>b.onclick=()=>{rating=+b.dataset.n;bs.forEach(o=>o.textContent=+o.dataset.n<=rating?'★':'☆')});
   form(async d=>{const r=await api('post',{product:d.product,category:d.category,body:d.body,rating,photo:photo.split(',')[1]});shut();go('p/'+encodeURIComponent(r.k))});
